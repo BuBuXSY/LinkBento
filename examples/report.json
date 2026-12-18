@@ -1,1 +1,63 @@
-{"schema_version":1,"method":"HEAD","samples":[{"path":"direct","ok":true,"http_status":200,"phase_ms":{"first_hop_dns":5.2,"first_hop_tcp_after_dns":10.2,"tunnel_and_tls_after_tcp":18.0,"request_setup_after_tls":0.1,"first_byte_after_setup":12.0,"total":45.7}},{"path":"proxy","ok":true,"http_status":200,"phase_ms":{"first_hop_dns":0.01,"first_hop_tcp_after_dns":0.2,"tunnel_and_tls_after_tcp":30.0,"request_setup_after_tls":0.1,"first_byte_after_setup":16.0,"total":46.5}}]}
+{
+  "schema_version": 1,
+  "method": "HEAD",
+  "samples": [
+    {
+      "path": "direct",
+      "ok": true,
+      "http_status": 200,
+      "phase_ms": {
+        "first_hop_dns": 5.2,
+        "first_hop_tcp_after_dns": 10.2,
+        "tunnel_and_tls_after_tcp": 18.0,
+        "request_setup_after_tls": 0.1,
+        "first_byte_after_setup": 12.0,
+        "total": 45.7
+      },
+      "round": 1
+    },
+    {
+      "path": "proxy",
+      "ok": true,
+      "http_status": 200,
+      "phase_ms": {
+        "first_hop_dns": 0.01,
+        "first_hop_tcp_after_dns": 0.2,
+        "tunnel_and_tls_after_tcp": 30.0,
+        "request_setup_after_tls": 0.1,
+        "first_byte_after_setup": 16.0,
+        "total": 46.5
+      },
+      "round": 1
+    }
+  ],
+  "rounds": 1,
+  "summary": {
+    "direct": {
+      "samples": 1,
+      "successes": 1,
+      "failures": 0,
+      "median_phase_ms": {
+        "first_hop_dns": 5.2,
+        "first_hop_tcp_after_dns": 10.2,
+        "tunnel_and_tls_after_tcp": 18.0,
+        "request_setup_after_tls": 0.1,
+        "first_byte_after_setup": 12.0,
+        "total": 45.7
+      }
+    },
+    "proxy": {
+      "samples": 1,
+      "successes": 1,
+      "failures": 0,
+      "median_phase_ms": {
+        "first_hop_dns": 0.01,
+        "first_hop_tcp_after_dns": 0.2,
+        "tunnel_and_tls_after_tcp": 30.0,
+        "request_setup_after_tls": 0.1,
+        "first_byte_after_setup": 16.0,
+        "total": 46.5
+      }
+    }
+  }
+}

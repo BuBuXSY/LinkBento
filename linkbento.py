@@ -7,6 +7,7 @@ import math
 import os
 import re
 import shutil
+from statistics import median
 import subprocess
 import sys
 from urllib.parse import urlsplit
@@ -46,7 +47,7 @@ def clean_env():
 
 def probe(curl, target, proxy, timeout, ca_file):
     args = [
-        curl, "-q", "--silent", "--output", os.devnull, "--head", "--proto", "=https",
+        curl, "-q", "--silent", "--globoff", "--output", os.devnull, "--head", "--proto", "=https",
         "--connect-timeout", str(timeout), "--max-time", str(timeout), "--retry", "0",
         "--noproxy", "", "--proxy", proxy or "", "--write-out", "%{json}",
     ]
@@ -89,13 +90,49 @@ def probe(curl, target, proxy, timeout, ca_file):
     }
 
 
+def benchmark(curl, target, proxy, timeout, ca_file, repeat):
+    paths = [("direct", None), ("proxy", proxy)] if proxy else [("direct", None)]
+    groups = {name: [] for name, _ in paths}
+    samples = []
+    for index in range(1, repeat + 1):
+        ordered = paths if index % 2 else reversed(paths)
+        for name, proxy_url in ordered:
+            row = {"round": index, **probe(curl, target, proxy_url, timeout, ca_file)}
+            groups[name].append(row)
+            samples.append(row)
+
+    summary = {}
+    for name, rows in groups.items():
+        good = [row["phase_ms"] for row in rows if row["ok"]]
+        summary[name] = {
+            "samples": len(rows),
+            "successes": len(good),
+            "failures": len(rows) - len(good),
+            "median_phase_ms": {
+                phase: round(median(metrics[phase] for metrics in good), 3)
+                for phase in good[0]
+            } if good else None,
+        }
+    return {
+        "schema_version": 1,
+        "method": "HEAD",
+        "rounds": repeat,
+        "samples": samples,
+        "summary": summary,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", type=lambda s: parsed_url(s))
     parser.add_argument("--proxy", type=lambda s: parsed_url(s, proxy=True))
     parser.add_argument("--timeout", type=float, default=8)
     parser.add_argument("--ca-file", help="Optional PEM CA bundle for target TLS")
+    parser.add_argument("--repeat", type=int, default=1,
+                        help="Sample each selected path 1–10 times (default: 1)")
     args = parser.parse_args()
+    if not 1 <= args.repeat <= 10:
+        parser.error("--repeat must be in 1–10")
     if not 0 < args.timeout <= 60:
         parser.error("timeout must be in (0, 60] seconds")
     curl = shutil.which("curl")
@@ -103,13 +140,12 @@ def main():
         print("curl >= 7.70 is required", file=sys.stderr)
         return 2
     try:
-        rows = [probe(curl, args.target, proxy, args.timeout, args.ca_file)
-                for proxy in ([None, args.proxy] if args.proxy else [None])]
+        result = benchmark(curl, args.target, args.proxy, args.timeout, args.ca_file, args.repeat)
     except OSError:
         print("could not start local curl", file=sys.stderr)
         return 1
-    print(json.dumps({"schema_version": 1, "method": "HEAD", "samples": rows}, indent=2))
-    return int(not all(row["ok"] for row in rows))
+    print(json.dumps(result, indent=2))
+    return int(not all(row["ok"] for row in result["samples"]))
 
 
 if __name__ == "__main__":
