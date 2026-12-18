@@ -7,6 +7,7 @@ import shutil
 import socket
 import socketserver
 import ssl
+from statistics import median
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,7 @@ class HTTPSFixture(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_HEAD(self):
+        self.server.request_paths.append(self.path)
         if self.path == "/redirect":
             self.send_response(302)
             self.send_header("Location", "/would-be-followed")
@@ -80,6 +82,7 @@ class TestLink(unittest.TestCase):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(cls.cert, key)
         server.socket = context.wrap_socket(server.socket, server_side=True)
+        cls.paths = server.request_paths = []
         cls.observed = []
         proxy = socketserver.ThreadingTCPServer(
             ("127.0.0.1", 0), proxy_handler(server.server_address, cls.observed)
@@ -110,6 +113,45 @@ class TestLink(unittest.TestCase):
         self.assertGreaterEqual(proxy["phase_ms"]["total"], 0)
         self.assertTrue(self.observed)
         self.assertNotIn(self.target, r.stdout)
+
+    def test_repeat_alternates_routes_and_summarizes_only_verified_samples(self):
+        r = self.cli(self.target, "--proxy", self.proxy, "--ca-file", str(self.cert), "--repeat", "3")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        data = json.loads(r.stdout)
+        self.assertEqual(data["rounds"], 3)
+        self.assertEqual(
+            [(s["round"], s["path"]) for s in data["samples"]],
+            [(1, "direct"), (1, "proxy"), (2, "proxy"), (2, "direct"), (3, "direct"), (3, "proxy")],
+        )
+        for path in ("direct", "proxy"):
+            summary = data["summary"][path]
+            totals = [s["phase_ms"]["total"] for s in data["samples"] if s["path"] == path]
+            self.assertEqual((summary["successes"], summary["failures"]), (3, 0))
+            self.assertEqual(summary["median_phase_ms"]["total"], round(median(totals), 3))
+
+    def test_failed_proxy_samples_do_not_hide_successful_direct_route(self):
+        with socket.socket() as non_listening:
+            non_listening.bind(("127.0.0.1", 0))
+            proxy = f"http://127.0.0.1:{non_listening.getsockname()[1]}"
+            r = self.cli(self.target, "--proxy", proxy, "--ca-file", str(self.cert),
+                         "--repeat", "2", "--timeout", "0.8")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        summary = json.loads(r.stdout)["summary"]
+        self.assertEqual((summary["direct"]["successes"], summary["proxy"]["failures"]), (2, 2))
+        self.assertIsNone(summary["proxy"]["median_phase_ms"])
+
+    def test_curl_globs_do_not_generate_extra_requests(self):
+        before = len(self.paths)
+        r = self.cli(self.target + "/pattern{one,two}", "--ca-file", str(self.cert))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(self.paths) - before, 1)
+        self.assertNotIn(self.paths[-1], ("/patternone", "/patterntwo"))
+
+    def test_repeat_validation(self):
+        for repeat in ("0", "11", "-1"):
+            r = self.cli(self.target, "--repeat", repeat)
+            self.assertEqual(r.returncode, 2)
+            self.assertFalse(r.stdout)
 
     def test_redirect_is_not_followed(self):
         r = self.cli(self.target + "/redirect", "--ca-file", str(self.cert))
